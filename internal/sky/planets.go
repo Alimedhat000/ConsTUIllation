@@ -69,11 +69,38 @@ func moon(T float64) (ra, dec float64) {
 	return equatorial(math.Cos(b)*math.Cos(l), math.Cos(b)*math.Sin(l), math.Sin(b))
 }
 
+func moonPhase(T float64) string {
+	s := func(a, b float64) float64 {
+		return math.Sin((a + b*T) * rad)
+	}
+
+	moonLon := 218.32 + 481267.881*T +
+		6.29*s(135.0, 477198.87) -
+		1.27*s(259.3, -413335.36) +
+		0.66*s(235.7, 890534.22) +
+		0.21*s(269.9, 954397.74) -
+		0.19*s(357.5, 35999.05) -
+		0.11*s(186.5, 966404.03)
+
+	sunLon := 280.46646 + 36000.76983*T
+
+	elongation := math.Mod(moonLon-sunLon+360, 360)
+
+	phases := []string{
+		"🌑", "🌒", "🌓", "🌔",
+		"🌕", "🌖", "🌗", "🌘",
+	}
+
+	index := int(math.Round(elongation/45)) % 8
+
+	return phases[index]
+}
+
 // Bodies returns the Moon and the naked-eye planets at time t.
 func Bodies(t time.Time) []Body {
 	T := (float64(t.Unix())/86400 + 2440587.5 - 2451545.0) / 36525
 	ra, dec := moon(T)
-	out := []Body{{"Moon", "☾", "97", ra, dec}}
+	out := []Body{{"Moon", moonPhase(T), "97", ra, dec}}
 
 	ex, ey, ez := earth.position(T)
 	for _, p := range planets {

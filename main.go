@@ -91,7 +91,7 @@ func (c *canvas) plot(px, py int) {
 func main() {
 	lat := flag.Float64("lat", 0, "latitude")
 	lon := flag.Float64("lon", 0, "longitude")
-	ratio := flag.Float64("ratio", 1, "sky width/height ratio (1 = circle, 0.5625 = 9:16 squished)")
+	ratio := flag.Float64("ratio", 1.3, "sky width/height ratio (1 = circle, 0.5625 = 9:16 squished)")
 	flag.Parse()
 
 	set := map[string]bool{}
