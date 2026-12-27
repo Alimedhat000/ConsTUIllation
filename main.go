@@ -45,6 +45,9 @@ type cell struct {
 	top   *catalog.Star // brightest star in this cell
 	label rune
 	edge  bool
+	node  bool
+	color string
+	tint  string
 }
 
 type canvas struct {
@@ -58,6 +61,23 @@ func newCanvas(w, h int) *canvas {
 		rows[y] = make([]cell, w)
 	}
 	return &canvas{w: w, h: h, cells: rows}
+}
+
+func (c *canvas) text(x, y int, s, color string) bool {
+	r := []rune(s)
+	if y < 0 || y >= c.h || x < 0 || x+len(r) > c.w {
+		return false
+	}
+	for i := range r { // don't cover other labels or bright stars
+		cl := c.cells[y][x+i]
+		if cl.label != 0 || (cl.top != nil && cl.top.Mag < 3) {
+			return false
+		}
+	}
+	for i, ch := range r {
+		c.cells[y][x+i].label, c.cells[y][x+i].color = ch, color
+	}
+	return true
 }
 
 func (c *canvas) plot(px, py int) {
@@ -139,6 +159,8 @@ func project(o sky.Observer, ra, dec, heading float64, w, h int) (x, y int, visi
 	return x, y, true
 }
 
+var tints = []string{"38;5;114", "38;5;213", "38;5;81", "38;5;215", "38;5;147", "38;5;203"}
+
 func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, padTop, padLeft int, opts renderOpts) string {
 	c := newCanvas(w, h)
 	indent := strings.Repeat(" ", padLeft)
@@ -169,6 +191,13 @@ func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, pa
 					c.line(px, py, x, y)
 				}
 				px, py, prev = x, y, true
+			}
+			ends := [2][2]float64{{g.Ra1, g.Dec1}, {g.Ra2, g.Dec2}}
+			for _, e := range ends {
+				x, y, ok := project(obs, e[0], e[1], opts.heading, w, h)
+				if ok {
+					c.cells[y/4][x/2].node = true
+				}
 			}
 		}
 	}
@@ -203,6 +232,32 @@ func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, pa
 		x := int(math.Round(float64(w) - rx*math.Sin(a)))
 		y := int(math.Round(float64(h*2) - ry*math.Cos(a)))
 		c.cells[y/4][x/2].label = name
+		c.cells[y/4][x/2].color = "96"
+
+	}
+
+	name := func(x, y int, s, color string) bool {
+		return c.text(x+2, y, s, color) || c.text(x-1-len([]rune(s)), y, s, color)
+	}
+
+	for _, p := range sky.Bodies(obs.Time) {
+		if px, py, ok := project(obs, p.RA, p.Dec, opts.heading, w, h); ok {
+			x, y := px/2, py/4
+			c.cells[y][x].label, c.cells[y][x].color = []rune(p.Symbol)[0], p.Color
+			name(x, y, p.Name, p.Color)
+		}
+	}
+
+	for i, s := range stars {
+		if s.Name == "" || s.Mag > 1.5 || s.Mag > opts.maxMag {
+			continue
+		}
+		if px, py, ok := project(obs, s.RA, s.Dec, opts.heading, w, h); ok {
+			color := tints[i%len(tints)]
+			if name(px/2, py/4, s.Name, color) {
+				c.cells[py/4][px/2].tint = color
+			}
+		}
 	}
 
 	for y, line := range c.cells {
@@ -213,7 +268,19 @@ func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, pa
 		for x, cell := range line {
 			switch {
 			case cell.label != 0:
-				fmt.Fprintf(&b, "\033[96m%c\033[0m", cell.label)
+				fmt.Fprintf(&b, "\033[%sm%c\033[0m", cell.color, cell.label)
+			case cell.tint != "":
+				sym := "●"
+				if cell.node {
+					sym = "○"
+				}
+				fmt.Fprintf(&b, "\033[%sm%s\033[0m", cell.tint, sym)
+			case cell.node:
+				if opts.showColors && cell.top != nil {
+					fmt.Fprintf(&b, "\033[%sm○\033[0m", colorOf(cell.top.CI))
+				} else {
+					b.WriteString("○")
+				}
 			case cell.top != nil:
 				sym := "·"
 				switch m := cell.top.Mag; {
