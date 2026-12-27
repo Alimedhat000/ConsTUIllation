@@ -23,7 +23,8 @@ const (
 	hygSize               = 34 * 1000 * 1000 // size in bytes
 	width                 = 180
 	height                = 45
-	maxMag                = 6
+	maxMag                = 5
+	useColor              = false
 )
 
 // dots[row][column] is the braille bit for that sub-pixel
@@ -55,8 +56,22 @@ func main() {
 	draw(stars, segs)
 }
 
+func project(ra, dec float64) (int, int) {
+	return int((24 - ra) / 24 * (width*2 - 1)),
+		int((90 - dec) / 180 * (height*4 - 1))
+}
+
 func draw(stars []catalog.Star, segs []lines.Segment) {
 	var grid [height][width]cell
+
+	for _, g := range segs {
+		if math.Abs(g.Ra1-g.Ra2) > 12 {
+			continue // crosses the map edge, skip for now
+		}
+		x0, y0 := project(g.Ra1, g.Dec1)
+		x1, y1 := project(g.Ra2, g.Dec2)
+		drawLine(&grid, x0, y0, x1, y1)
+	}
 
 	for i := range stars {
 		s := &stars[i]
@@ -64,8 +79,7 @@ func draw(stars []catalog.Star, segs []lines.Segment) {
 			continue
 		}
 
-		px := int((24 - s.RA) / 24 * (width*2 - 1))
-		py := int((90 - s.Dec) / 180 * (height*4 - 1))
+		px, py := project(s.RA, s.Dec)
 
 		c := &grid[py/4][px/2]
 		c.bits |= dots[py%4][px%2]
@@ -75,23 +89,7 @@ func draw(stars []catalog.Star, segs []lines.Segment) {
 		}
 	}
 
-	for _, g := range segs {
-		if math.Abs(g.Ra1-g.Ra2) > 12 {
-			continue // crosses the map edge, skip for now
-		}
-		// sample each line at 200 segments and change the sub-pixel that touches it
-		for i := 0; i <= 200; i++ {
-			t := float64(i) / 200
-			ra := g.Ra1 + t*(g.Ra2-g.Ra1)
-			dec := g.Dec1 + t*(g.Dec2-g.Dec1)
-			px := int((24 - ra) / 24 * (width*2 - 1))
-			py := int((90 - dec) / 180 * (height*4 - 1))
-			grid[py/4][px/2].bits |= dots[py%4][px%2]
-		}
-	}
-
 	for _, line := range grid {
-		names := ""
 		for _, c := range line {
 			if c.top == nil {
 				if c.bits == 0 {
@@ -103,15 +101,70 @@ func draw(stars []catalog.Star, segs []lines.Segment) {
 			}
 
 			sym := string(0x2800 + c.bits)
-			if c.top.Mag < 1.5 {
+
+			switch {
+			case c.top.Mag < 0:
 				sym = "★"
-				names += "  " + c.top.Name
-			} else if c.top.Mag < 3 {
+			case c.top.Mag < 1:
+				sym = "✦"
+			case c.top.Mag < 2:
 				sym = "•"
+			case c.top.Mag < 3:
+				sym = "·"
 			}
-			fmt.Printf("\033[%sm%s\033[0m", colorOf(c.top.CI), sym)
+			if useColor {
+				fmt.Printf("\033[%sm%s\033[0m", colorOf(c.top.CI), sym)
+			} else {
+				fmt.Print(sym)
+			}
 		}
-		fmt.Println(names)
+		fmt.Println("")
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func drawLine(grid *[height][width]cell, x0, y0, x1, y1 int) {
+	dx := abs(x1 - x0)
+	dy := abs(y1 - y0)
+
+	sx := -1
+	if x0 < x1 {
+		sx = 1
+	}
+
+	sy := -1
+	if y0 < y1 {
+		sy = 1
+	}
+
+	err := dx - dy
+
+	for {
+		if x0 >= 0 && x0 < width*2 && y0 >= 0 && y0 < height*4 {
+			grid[y0/4][x0/2].bits |= dots[y0%4][x0%2]
+		}
+
+		if x0 == x1 && y0 == y1 {
+			break
+		}
+
+		e2 := 2 * err
+
+		if e2 > -dy {
+			err -= dy
+			x0 += sx
+		}
+
+		if e2 < dx {
+			err += dx
+			y0 += sy
+		}
 	}
 }
 
