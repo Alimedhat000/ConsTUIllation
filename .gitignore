@@ -1,1 +1,2 @@
-data/hyg.csv
+data/*.csv
+data/*.json

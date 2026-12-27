@@ -2,82 +2,129 @@ package main
 
 import (
 	"compress/gzip"
-	"encoding/csv"
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
+
+	"github.com/Alimedhat000/ConsTUIllation/internal/catalog"
+	"github.com/Alimedhat000/ConsTUIllation/internal/lines"
 )
 
 const (
-	hygURL  = "https://www.astronexus.com/downloads/catalogs/hygdata_v42.csv.gz"
-	hygPath = "data/hyg.csv"
-	hygSize = 34 * 1000 * 1000 // size in bytes
-	width   = 120
-	height  = 30
+	hygURL                = "https://www.astronexus.com/downloads/catalogs/hygdata_v42.csv.gz"
+	constelationLinesURL  = "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json"
+	hygPath               = "data/hyg.csv"
+	constelationLinesPath = "data/lines.json"
+	hygSize               = 34 * 1000 * 1000 // size in bytes
+	width                 = 180
+	height                = 45
+	maxMag                = 6
 )
+
+// dots[row][column] is the braille bit for that sub-pixel
+var dots = [4][2]rune{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
+
+type cell struct {
+	bits rune
+	top  *catalog.Star // brightest star in this cell
+}
 
 func main() {
 	if err := ensureHYG(hygPath, hygURL); err != nil {
 		log.Fatal(err)
 	}
-	// log.Print("HYG database ready at", hygPath)
-
-	file, err := os.Open(hygPath)
-	if err != nil {
+	if err := ensureConstellationLines(constelationLinesPath, constelationLinesURL); err != nil {
 		log.Fatal(err)
 	}
-	defer file.Close()
 
-	rows, err := csv.NewReader(file).ReadAll()
+	stars, err := catalog.Load(hygPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	col := map[string]int{}
-	for i, name := range rows[0] {
-		col[name] = i
+	segs, err := lines.Load(constelationLinesPath)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	var grid [height][]string
-	for y := range grid {
-		grid[y] = strings.Split(strings.Repeat(" ", width), "")
-	}
+	draw(stars, segs)
+}
 
-	for _, row := range rows[1:] {
-		magnitude, err1 := strconv.ParseFloat(row[col["mag"]], 64)    // the brightness or visual magnitude, th smaller the brighter
-		rightAsention, err2 := strconv.ParseFloat(row[col["ra"]], 64) // in hours 0 , 24
-		declanation, err3 := strconv.ParseFloat(row[col["dec"]], 64)  // in degrees from -90 , 90
+func draw(stars []catalog.Star, segs []lines.Segment) {
+	var grid [height][width]cell
 
-		if err1 != nil || err2 != nil || err3 != nil {
+	for i := range stars {
+		s := &stars[i]
+		if s.Mag > maxMag {
 			continue
 		}
 
-		// igonre stars that we can't see with naked eye, and the sun duh!!
-		if magnitude > 6 || row[col["proper"]] == "Sol" {
-			continue
-		}
-		x := int((24 - rightAsention) / 24 * (width - 1)) // east is on the left in sky maps
-		y := int((90 - declanation) / 180 * (height - 1))
+		px := int((24 - s.RA) / 24 * (width*2 - 1))
+		py := int((90 - s.Dec) / 180 * (height*4 - 1))
 
-		switch {
-		case magnitude < 1.5:
-			grid[y][x] = "@"
-		case magnitude < 3:
-			grid[y][x] = "*"
-		case grid[y][x] == " ":
-			grid[y][x] = "."
+		c := &grid[py/4][px/2]
+		c.bits |= dots[py%4][px%2]
+
+		if c.top == nil || s.Mag < c.top.Mag {
+			c.top = s
+		}
+	}
+
+	for _, g := range segs {
+		if math.Abs(g.Ra1-g.Ra2) > 12 {
+			continue // crosses the map edge, skip for now
+		}
+		// sample each line at 200 segments and change the sub-pixel that touches it
+		for i := 0; i <= 200; i++ {
+			t := float64(i) / 200
+			ra := g.Ra1 + t*(g.Ra2-g.Ra1)
+			dec := g.Dec1 + t*(g.Dec2-g.Dec1)
+			px := int((24 - ra) / 24 * (width*2 - 1))
+			py := int((90 - dec) / 180 * (height*4 - 1))
+			grid[py/4][px/2].bits |= dots[py%4][px%2]
 		}
 	}
 
 	for _, line := range grid {
-		fmt.Println(strings.Join(line, ""))
+		names := ""
+		for _, c := range line {
+			if c.top == nil {
+				if c.bits == 0 {
+					fmt.Print(" ")
+				} else {
+					fmt.Printf("\033[90m%c\033[0m", 0x2800+c.bits)
+				}
+				continue
+			}
+
+			sym := string(0x2800 + c.bits)
+			if c.top.Mag < 1.5 {
+				sym = "★"
+				names += "  " + c.top.Name
+			} else if c.top.Mag < 3 {
+				sym = "•"
+			}
+			fmt.Printf("\033[%sm%s\033[0m", colorOf(c.top.CI), sym)
+		}
+		fmt.Println(names)
 	}
+}
+
+func colorOf(ci float64) string {
+	switch {
+	case ci < 0.3:
+		return "94" // blue
+	case ci > 1.0:
+		return "91" // red
+	case ci > 0.6:
+		return "93" // yellow
+	}
+	return "97" // white
 }
 
 func ensureHYG(path, url string) error {
@@ -118,6 +165,50 @@ func ensureHYG(path, url string) error {
 	defer os.Remove(tmp.Name())
 
 	n, err := io.Copy(tmp, gz)
+	if err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if n == 0 {
+		tmp.Close()
+		return fmt.Errorf("download %s: empty csv", url)
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func ensureConstellationLines(path, url string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Get(url)
+	if err != nil {
+		return fmt.Errorf("download %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: unexpected status %s", url, resp.Status)
+	}
+
+	tmp, err := os.CreateTemp(dir, "constellations-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+
+	n, err := io.Copy(tmp, resp.Body)
 	if err != nil {
 		tmp.Close()
 		return fmt.Errorf("write %s: %w", path, err)
