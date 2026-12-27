@@ -12,6 +12,12 @@ type Observer struct {
 	Time     time.Time
 }
 
+// LST returns the local sidereal time in hours.
+func (o Observer) LST() float64 {
+	d := float64(o.Time.Unix())/86400 + 2440587.5 - 2451545.0
+	return math.Mod(18.697374558+24.06570982441908*d+o.Lon/15, 24)
+}
+
 // AltAz takes RA in hours and Dec in degrees, returns degrees.
 func (o Observer) AltAz(ra, dec float64) (alt, az float64) {
 	d := float64(o.Time.Unix())/86400 + 2440587.5 - 2451545.0
