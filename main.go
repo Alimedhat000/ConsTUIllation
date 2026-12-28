@@ -46,6 +46,7 @@ type cell struct {
 	label rune
 	edge  bool
 	node  bool
+	skip  bool // second column of a two-column glyph in the previous cell
 	color string
 	tint  string
 }
@@ -70,7 +71,7 @@ func (c *canvas) text(x, y int, s, color string) bool {
 	}
 	for i := range r { // don't cover other labels or bright stars
 		cl := c.cells[y][x+i]
-		if cl.label != 0 || (cl.top != nil && cl.top.Mag < 3) {
+		if cl.label != 0 || cl.skip || (cl.top != nil && cl.top.Mag < 3) {
 			return false
 		}
 	}
@@ -243,8 +244,23 @@ func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, pa
 	for _, p := range sky.Bodies(obs.Time) {
 		if px, py, ok := project(obs, p.RA, p.Dec, opts.heading, w, h); ok {
 			x, y := px/2, py/4
-			c.cells[y][x].label, c.cells[y][x].color = []rune(p.Symbol)[0], p.Color
-			name(x, y, p.Name, p.Color)
+			if c.cells[y][x].skip {
+				continue
+			}
+			sym := []rune(p.Symbol)[0]
+			if sym >= 0x1F000 { // wide emoji occupy two terminal columns
+				if x+1 >= w {
+					continue
+				}
+				c.cells[y][x] = cell{label: sym, color: p.Color}
+				c.cells[y][x+1] = cell{skip: true}
+				if !c.text(x+3, y, p.Name, p.Color) {
+					c.text(x-1-len([]rune(p.Name)), y, p.Name, p.Color)
+				}
+			} else {
+				c.cells[y][x].label, c.cells[y][x].color = sym, p.Color
+				name(x, y, p.Name, p.Color)
+			}
 		}
 	}
 
@@ -267,6 +283,7 @@ func Draw(stars []catalog.Star, segs []lines.Segment, obs sky.Observer, w, h, pa
 		b.WriteString(indent)
 		for x, cell := range line {
 			switch {
+			case cell.skip:
 			case cell.label != 0:
 				fmt.Fprintf(&b, "\033[%sm%c\033[0m", cell.color, cell.label)
 			case cell.tint != "":

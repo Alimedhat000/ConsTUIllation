@@ -12,16 +12,33 @@ type Observer struct {
 	Time     time.Time
 }
 
-// LST returns the local sidereal time in hours.
+func julianDays(t time.Time) float64 {
+	return float64(t.Unix())/86400 + 2440587.5
+}
+
+// julianCenturies returns Julian centuries since J2000.0.
+func julianCenturies(t time.Time) float64 {
+	return (julianDays(t) - 2451545.0) / 36525
+}
+
+// mod returns the non-negative remainder of x modulo m.
+func mod(x, m float64) float64 {
+	r := math.Mod(x, m)
+	if r < 0 {
+		r += m
+	}
+	return r
+}
+
+// LST returns the local sidereal time in hours in [0, 24).
 func (o Observer) LST() float64 {
-	d := float64(o.Time.Unix())/86400 + 2440587.5 - 2451545.0
-	return math.Mod(18.697374558+24.06570982441908*d+o.Lon/15, 24)
+	d := julianDays(o.Time) - 2451545.0
+	return mod(18.697374558+24.06570982441908*d+o.Lon/15, 24)
 }
 
 // AltAz takes RA in hours and Dec in degrees, returns degrees.
 func (o Observer) AltAz(ra, dec float64) (alt, az float64) {
-	d := float64(o.Time.Unix())/86400 + 2440587.5 - 2451545.0
-	lst := 18.697374558 + 24.06570982441908*d + o.Lon/15 // hours
+	lst := o.LST()
 	h := (lst - ra) * 15 * rad
 	lat, de := o.Lat*rad, dec*rad
 

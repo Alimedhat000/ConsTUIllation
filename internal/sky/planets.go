@@ -10,8 +10,32 @@ type Body struct {
 	RA, Dec             float64 // hours, degrees
 }
 
-// J2000 value and change per century: a, e, I, L, perihelion, node (JPL, 1800-2050)
+// • Heliocentric means centered on the Sun, geocentric on the Earth.
+// • Ecliptic coordinates use the plane of Earth’s orbit as the floor.
+// • Equatorial coordinates (RA/Dec) use the plane of Earth’s equator as the floor.
+
+// J2000 is noon on january 2000
+// J2000 value and change per Julian century: a, e, I, L, perihelion, node (JPL, 1800-2050).
 type elements [6][2]float64
+
+// these six numbers describe an ellipse and where the planet is on it.
+// each is stored as a value at J2000, change per century so the current value is v0 + rate*time
+//
+// a, semi-major axis is the largest diameter of the ellipse
+// e, eccentricity is how squashed the ellipse is 0  is a circle and
+// inc, inclination is how tilted is it from the ecliptic
+// L, mean longitude is where is the planet along the orbit
+// Peri, longitude of perihelion which way does the closesy point to the sun face
+// Node, ascending node where does it cross the ecliptic going north
+
+const (
+	iA    = iota // semi-major axis (AU)
+	iE           // eccentricity
+	iInc         // inclination to ecliptic (degrees)
+	iL           // mean longitude (degrees)
+	iPeri        // longitude of perihelion (degrees)
+	iNode        // longitude of ascending node (degrees)
+)
 
 var earth = elements{{1.00000261, 0.00000562}, {0.01671123, -0.00004392}, {-0.00001531, -0.01294668}, {100.46457166, 35999.37244981}, {102.93768193, 0.32327364}, {0, 0}}
 
@@ -26,87 +50,78 @@ var planets = []struct {
 	{"Saturn", "33", elements{{9.53667594, -0.00125060}, {0.05386179, -0.00050991}, {2.48599187, 0.00193609}, {49.95424423, 1222.49362201}, {92.59887831, -0.41897216}, {113.66242448, -0.28867794}}},
 }
 
-// position around the Sun, in ecliptic coordinates
-func (el elements) position(T float64) (x, y, z float64) {
+// helioEcliptic returns heliocentric ecliptic position in AU at T,
+// where T is Julian centuries since J2000.0.
+func (el elements) helioEcliptic(T float64) (x, y, z float64) {
 	var v [6]float64
 	for i := range v {
 		v[i] = el[i][0] + el[i][1]*T
 	}
-	a, e, inc, node := v[0], v[1], v[2]*rad, v[5]*rad
-	w := (v[4] - v[5]) * rad
-	M := math.Mod(v[3]-v[4], 360) * rad
+	a, e, inc, node := v[iA], v[iE], v[iInc]*rad, v[iNode]*rad
+	w := (v[iPeri] - v[iNode]) * rad         // argument of perihelion (angle from node to perhelion)
+	M := math.Mod(v[iL]-v[iPeri], 360) * rad // mean anomaly the angle since perihelion(going through the closest point to the sun)
 
-	E := M
-	for range 8 { // solve Kepler's equation
+	E := M // eccentric anomaly, solved via Kepler's equation M = E - e*sin(E)
+	for range 8 {
 		E -= (E - e*math.Sin(E) - M) / (1 - e*math.Cos(E))
 	}
-	px, py := a*(math.Cos(E)-e), a*math.Sqrt(1-e*e)*math.Sin(E)
+	px, py := a*(math.Cos(E)-e), a*math.Sqrt(1-e*e)*math.Sin(E) // orbital-plane position
 
+	// Rotate orbital plane into ecliptic coordinates by w, inc, and node.
 	cw, sw := math.Cos(w), math.Sin(w)
 	cn, sn := math.Cos(node), math.Sin(node)
 	ci, si := math.Cos(inc), math.Sin(inc)
 	x = (cw*cn-sw*sn*ci)*px + (-sw*cn-cw*sn*ci)*py
 	y = (cw*sn+sw*cn*ci)*px + (-sw*sn+cw*cn*ci)*py
 	z = sw*si*px + cw*si*py
-	return
+	return x, y, z
 }
 
-func equatorial(x, y, z float64) (ra, dec float64) {
-	eps := 23.43928 * rad
+// eclipticToEquatorial converts ecliptic Cartesian coordinates to
+// right ascension (hours) and declination (degrees).
+func eclipticToEquatorial(x, y, z float64) (ra, dec float64) {
+	eps := 23.43928 * rad // mean obliquity at J2000: tilt between ecliptic and equator
 	ye := y*math.Cos(eps) - z*math.Sin(eps)
 	ze := y*math.Sin(eps) + z*math.Cos(eps)
 	ra = math.Mod(math.Atan2(ye, x)/rad/15+24, 24)
 	dec = math.Atan2(ze, math.Hypot(x, ye)) / rad
-	return
+	return ra, dec
 }
 
-func moon(T float64) (ra, dec float64) {
-	s := func(a, b float64) float64 { return math.Sin((a + b*T) * rad) }
-	lon := 218.32 + 481267.881*T + 6.29*s(135.0, 477198.87) - 1.27*s(259.3, -413335.36) +
-		0.66*s(235.7, 890534.22) + 0.21*s(269.9, 954397.74) - 0.19*s(357.5, 35999.05) - 0.11*s(186.5, 966404.03)
-	lat := 5.13*s(93.3, 483202.02) + 0.28*s(228.2, 960400.89) - 0.28*s(318.3, 6003.15) - 0.17*s(217.6, -407332.21)
-	l, b := lon*rad, lat*rad
-	return equatorial(math.Cos(b)*math.Cos(l), math.Cos(b)*math.Sin(l), math.Sin(b))
-}
-
-func moonPhase(T float64) string {
-	s := func(a, b float64) float64 {
-		return math.Sin((a + b*T) * rad)
+// moonEcliptic returns geocentric ecliptic longitude and latitude in degrees.
+func moonEcliptic(T float64) (lon, lat float64) {
+	sinDeg := func(deg0, degPerCentury float64) float64 {
+		return math.Sin((deg0 + degPerCentury*T) * rad)
 	}
+	lon = 218.32 + 481267.881*T + 6.29*sinDeg(135.0, 477198.87) - 1.27*sinDeg(259.3, -413335.36) +
+		0.66*sinDeg(235.7, 890534.22) + 0.21*sinDeg(269.9, 954397.74) - 0.19*sinDeg(357.5, 35999.05) - 0.11*sinDeg(186.5, 966404.03)
+	lat = 5.13*sinDeg(93.3, 483202.02) + 0.28*sinDeg(228.2, 960400.89) - 0.28*sinDeg(318.3, 6003.15) - 0.17*sinDeg(217.6, -407332.21)
+	return lon, lat
+}
 
-	moonLon := 218.32 + 481267.881*T +
-		6.29*s(135.0, 477198.87) -
-		1.27*s(259.3, -413335.36) +
-		0.66*s(235.7, 890534.22) +
-		0.21*s(269.9, 954397.74) -
-		0.19*s(357.5, 35999.05) -
-		0.11*s(186.5, 966404.03)
+var moonPhases = [...]string{"🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"}
 
+func moonPhase(T, moonLon float64) string {
 	sunLon := 280.46646 + 36000.76983*T
-
-	elongation := math.Mod(moonLon-sunLon+360, 360)
-
-	phases := []string{
-		"🌑", "🌒", "🌓", "🌔",
-		"🌕", "🌖", "🌗", "🌘",
-	}
-
-	index := int(math.Round(elongation/45)) % 8
-
-	return phases[index]
+	elongation := mod(moonLon-sunLon, 360) // angle from Sun to Moon seen from Earth
+	return moonPhases[int(math.Round(elongation/45))%8]
 }
 
 // Bodies returns the Moon and the naked-eye planets at time t.
 func Bodies(t time.Time) []Body {
-	T := (float64(t.Unix())/86400 + 2440587.5 - 2451545.0) / 36525
-	ra, dec := moon(T)
-	out := []Body{{"Moon", moonPhase(T), "97", ra, dec}}
+	T := julianCenturies(t)
+	lon, lat := moonEcliptic(T)
+	l, b := lon*rad, lat*rad
+	ra, dec := eclipticToEquatorial(math.Cos(b)*math.Cos(l), math.Cos(b)*math.Sin(l), math.Sin(b))
+	out := make([]Body, 0, len(planets)+1)
+	out = append(out, Body{Name: "Moon", Symbol: moonPhase(T, lon), Color: "97", RA: ra, Dec: dec})
 
-	ex, ey, ez := earth.position(T)
+	// Planet minus Earth heliocentric positions gives the direction from Earth to planet.
+	ex, ey, ez := earth.helioEcliptic(T)
 	for _, p := range planets {
-		x, y, z := p.el.position(T)
-		ra, dec := equatorial(x-ex, y-ey, z-ez)
-		out = append(out, Body{p.name, "◉", p.color, ra, dec})
+		x, y, z := p.el.helioEcliptic(T)
+		ra, dec := eclipticToEquatorial(x-ex, y-ey, z-ez)
+		out = append(out, Body{Name: p.name, Symbol: "◉", Color: p.color, RA: ra, Dec: dec})
 	}
 	return out
 }
