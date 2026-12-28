@@ -24,7 +24,6 @@ func Load(path string) ([]Segment, error) {
 		}
 	}
 
-	// parse the json file
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, err
 	}
@@ -34,13 +33,12 @@ func Load(path string) ([]Segment, error) {
 	for _, feat := range file.Features {
 		for _, line := range feat.Geometry.Coordinates {
 			for i := 1; i < len(line); i++ {
-
 				a, b := line[i-1], line[i]
 				segs = append(segs, Segment{
-					inHours(a[0]),
-					a[1],
-					inHours(b[0]),
-					b[1],
+					Ra1:  inHours(a[0]),
+					Dec1: a[1],
+					Ra2:  inHours(b[0]),
+					Dec2: b[1],
 				})
 			}
 		}

@@ -14,22 +14,22 @@ import (
 )
 
 type model struct {
-	stars           []catalog.Star
-	segs            []lines.Segment
-	obs             sky.Observer
-	heading         float64
-	ratio           float64
-	maxMag          float64
-	showLines       bool
-	showColors      bool
-	place           string
-	w, h            int // canvas size in character cells
-	cols, rows      int // terminal size in character cells
-	padTop, padLeft int
-	offset          time.Duration
-	speed           int
-	lastTick        time.Time
-	fullscreen      bool
+	stars      []catalog.Star
+	segs       []lines.Segment
+	obs        sky.Observer
+	heading    float64
+	ratio      float64
+	maxMag     float64
+	showLines  bool
+	showColors bool
+	place      string
+	w, h       int // canvas size in character cells
+	cols, rows int // terminal size in character cells
+	padLeft    int
+	offset     time.Duration
+	speed      int
+	lastTick   time.Time
+	fullscreen bool
 }
 
 var (
@@ -170,7 +170,7 @@ func (m model) View() tea.View {
 	s := ""
 	if m.w > 0 && m.rows >= 3 {
 		info := m.infoBox()
-		skyLines := strings.Split(Draw(m.stars, m.segs, m.obs, m.w, m.h, 0, 0, renderOpts{
+		skyLines := strings.Split(draw(m.stars, m.segs, m.obs, m.w, m.h, renderOpts{
 			heading:    m.heading,
 			maxMag:     m.maxMag,
 			showLines:  m.showLines,
