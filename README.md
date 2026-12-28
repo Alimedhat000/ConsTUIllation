@@ -7,18 +7,16 @@
                                                                        
 ```
 
+in the last few days i picked up stargazing as my new nerdy hobby so i wanted to make a small tui to sweep the dust of my brain and have some fun
+
+it draws the sky above you: stars, constellation lines, the moon, and the naked-eye planets. the clock can run in real time or race ahead, and the maxmag slider changes how faint a star has to be before it shows up.
+
 # ConsTUIllation
 
+#### [mp4 of the demo](docs/sliders.mp4)
 ![Speed and maxmag sliders](docs/sliders.gif)
 
-[mp4 of the demo](docs/sliders.mp4)
-
-in the last few days i picked up stargazing as my new nerdy hobby so i wanted to make a small tui
-to sweep the dust of my brain and have some fun
-
-it draws the sky above you: stars, constellation lines, the moon, and the naked-eye planets.
-the clock can run in real time or race ahead, and the maxmag slider changes how faint a star has to be before it shows up.
-
+#### Sky over Alexandria
 ![Sky over Alexandria](docs/sky.png)
 
 ## Tech used

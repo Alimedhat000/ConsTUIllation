@@ -40,7 +40,7 @@ func (m model) controlsView() string {
 	if m.showColors {
 		colorsState = "ON"
 	}
-	buttons := fmt.Sprintf("[ Lines: %-3s ]  [ Colors: %-3s ]  ←/→ pan · ↑/↓ time · ,/. speed · space pause · n now · q quit",
+	buttons := fmt.Sprintf("[ Lines: %-3s ]  [ Colors: %-3s ]  ←/→ pan · ↑/↓ time · ,/. speed · space pause · f full · n now · q quit",
 		linesState, colorsState)
 
 	sb := []rune(strings.Repeat("─", speedW))

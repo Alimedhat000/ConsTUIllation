@@ -134,9 +134,9 @@ func main() {
 		segs:       segs,
 		obs:        obs,
 		ratio:      *ratio,
-		maxMag:     4.5,
+		maxMag:     5.5,
 		showLines:  true,
-		showColors: false,
+		showColors: true,
 		place:      loc.City,
 	})
 	if _, err := p.Run(); err != nil {
