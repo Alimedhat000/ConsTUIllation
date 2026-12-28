@@ -56,3 +56,33 @@ func (m model) infoBox() []string {
 		"└" + strings.Repeat("─", infoW-2) + "┘",
 	}
 }
+
+func (m model) infoSummary() []string {
+	ns, ew := 'N', 'E'
+	if m.obs.Lat < 0 {
+		ns = 'S'
+	}
+	if m.obs.Lon < 0 {
+		ew = 'W'
+	}
+	city := m.place
+	if city == "" {
+		city = "—"
+	}
+	lines := []string{
+		city,
+		fmt.Sprintf("%.1f°%c %.1f°%c  %s UTC", math.Abs(m.obs.Lat), ns, math.Abs(m.obs.Lon), ew, m.obs.Time.UTC().Format("15:04")),
+		fmt.Sprintf("mag %.1f  hd %.0f°", m.maxMag, m.heading),
+	}
+	maxW := m.cols
+	if maxW <= 0 || maxW > 36 {
+		maxW = 36
+	}
+	for i, line := range lines {
+		r := []rune(line)
+		if len(r) > maxW {
+			lines[i] = string(r[:maxW])
+		}
+	}
+	return lines
+}
