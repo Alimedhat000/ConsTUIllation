@@ -22,16 +22,25 @@ import (
 const (
 	hygURL                = "https://www.astronexus.com/downloads/catalogs/hygdata_v42.csv.gz"
 	constelationLinesURL  = "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json"
-	hygPath               = "data/hyg.csv"
-	constelationLinesPath = "data/lines.json"
+	hygFile               = "hyg.csv"
+	constelationLinesFile = "lines.json"
 	hygMinSize            = 33 * 1000 * 1000 // minimum valid size in bytes (v4.2 is ~33.9 MB)
 )
+
+var version = "dev"
 
 func main() {
 	lat := flag.Float64("lat", 0, "latitude")
 	lon := flag.Float64("lon", 0, "longitude")
 	ratio := flag.Float64("ratio", 1.3, "sky width/height ratio (1 = circle, 0.5625 = 9:16 squished)")
+	dataDir := flag.String("data-dir", defaultDataDir(), "directory for downloaded star catalog and constellation lines")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	set := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { set[f.Name] = true })
@@ -49,6 +58,9 @@ func main() {
 	}
 
 	obs := sky.Observer{Lat: *lat, Lon: *lon, Time: time.Now()}
+
+	hygPath := filepath.Join(*dataDir, hygFile)
+	constelationLinesPath := filepath.Join(*dataDir, constelationLinesFile)
 
 	if err := ensureAsset(hygPath, hygURL, hygMinSize, true); err != nil {
 		log.Fatal(err)
@@ -80,6 +92,13 @@ func main() {
 	if _, err := p.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func defaultDataDir() string {
+	if cache, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(cache, "constuillation", "data")
+	}
+	return "data"
 }
 
 func ensureAsset(path, url string, minSize int64, gzipped bool) error {

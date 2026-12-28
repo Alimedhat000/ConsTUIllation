@@ -28,12 +28,35 @@ it draws the sky above you: stars, constellation lines, the moon, and the naked-
 5. [ipwho.is](https://ipwho.is/) for a first guess at your city, latitude, and longitude
 6. JPL approximate elements for the moon and naked-eye planets
 
-on first run it downloads the star catalog and constellation lines into `data/`.
-pass `-lat` and `-lon` if you want to skip the location lookup.
+## Install
+
+download the archive for your platform from the [latest release](https://github.com/Alimedhat000/ConsTUIllation/releases/latest):
+
+| OS | Archive | Run |
+| --- | --- | --- |
+| Windows (x64 / ARM64) | `constuillation_v*_windows_amd64.zip` (or `arm64`) | unzip, then run `constuillation.exe` in Windows Terminal |
+| Linux (x64 / ARM64) | `constuillation_v*_linux_amd64.tar.gz` (or `arm64`) | `tar -xzf constuillation_v*_linux_amd64.tar.gz && ./constuillation` |
+
+on windows, use [Windows Terminal](https://apps.microsoft.com/detail/9n0dx20hk701) (built into windows 11) for braille stars, colors, and mouse controls. `checksums.txt` on the release page has sha256 hashes for every archive.
+
+with go installed you can also just do `go install github.com/Alimedhat000/ConsTUIllation@latest`.
+
+## Run
+
+on first run it downloads the star catalog (~34 MB) and constellation lines into the user cache:
+
+| OS | Location |
+| --- | --- |
+| Linux | `~/.cache/constuillation/data` (or `$XDG_CACHE_HOME/constuillation/data`) |
+| Windows | `%LocalAppData%\constuillation\data` |
+
+internet is only needed on the first run. pass `-data-dir` to use another folder, and `-lat` / `-lon` to skip the location lookup.
 
 ```bash
 go run .
 go run . -lat 31.20 -lon 29.92
+./constuillation -data-dir ./data -lat 31.20 -lon 29.92
+./constuillation -version
 ```
 
 ## Controls
